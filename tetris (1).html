@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<title>BLOK — Tetris</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet"/>
+<style>
+/* ── Themes ──────────────────────────────────────────────── */
+:root {
+  --bg:      #0A0A0F;
+  --panel:   #12121A;
+  --border:  #2A2A3A;
+  --dim:     #2e2e3e;
+  --text:    #E8E8F0;
+  --muted:   #5A5A7A;
+  --accent:  #00F5FF;
+  --accent2: #FF0080;
+  --glow:    rgba(0,245,255,0.3);
+  --c1: #00F5FF; --c2: #FFE600; --c3: #CC00FF;
+  --c4: #39FF14; --c5: #FF1E1E; --c6: #0066FF; --c7: #FF6600;
+}
+[data-theme="retro"] {
+  --bg: #000800; --panel: #001200; --border: #003300;
+  --dim: #002200; --text: #00FF41; --muted: #005500;
+  --accent: #00FF41; --accent2: #00AA20; --glow: rgba(0,255,65,0.3);
+  --c1:#00FF41;--c2:#00CC33;--c3:#00FF41;--c4:#00AA20;--c5:#00FF41;--c6:#00CC33;--c7:#00AA20;
+}
+[data-theme="sakura"] {
+  --bg: #1a0a14; --panel: #2a0f1e; --border: #4a1a33;
+  --dim: #3a1228; --text: #FFD6E8; --muted: #994466;
+  --accent: #FF6EB4; --accent2: #FFB3D1; --glow: rgba(255,110,180,0.3);
+  --c1:#FF6EB4;--c2:#FFB3D1;--c3:#FF45A0;--c4:#FFD6E8;--c5:#FF2080;--c6:#FF90C8;--c7:#FF55AC;
+}
+[data-theme="shadow"] {
+  --bg: #0a0a0a; --panel: #141414; --border: #2a2a2a;
+  --dim: #1e1e1e; --text: #cccccc; --muted: #555555;
+  --accent: #ffffff; --accent2: #aaaaaa; --glow: rgba(255,255,255,0.2);
+  --c1:#fff;--c2:#ccc;--c3:#aaa;--c4:#eee;--c5:#999;--c6:#bbb;--c7:#ddd;
+}
+
+/* ── Reset ───────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;overflow:hidden;touch-action:none;}
+body{
+  font-family:'Press Start 2P',monospace;
+  background:var(--bg);
+  color:var(--text);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:flex-start;
+  min-height:100vh;
+  transition:background 0.4s,color 0.4s;
+}
+
+/* Background grid */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.015) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,0.015) 1px,transparent 1px);
+  background-size:28px 28px;pointer-events:none;z-index:0;
+}
+
+/* ── Top bar ─────────────────────────────────────────────── */
+.topbar{
+  position:relative;z-index:2;
+  width:100%;max-width:420px;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 12px 4px;
+  flex-shrink:0;
+}
+
+.topbar-left{display:flex;flex-direction:column;gap:3px;}
+.stat-row{display:flex;align-items:baseline;gap:6px;}
+.stat-label{font-size:5px;color:var(--muted);letter-spacing:.08em;}
+.stat-val{font-size:9px;color:var(--accent);text-shadow:0 0 8px var(--accent);}
+.stat-val.lvl{color:var(--accent2);text-shadow:0 0 8px var(--accent2);}
+
+/* Theme dots */
+.themes{display:flex;gap:7px;align-items:center;}
+.theme-dot{
+  width:14px;height:14px;border-radius:50%;cursor:pointer;
+  border:2px solid transparent;transition:transform .15s,border-color .15s;
+}
+.theme-dot:active{transform:scale(0.85);}
+.theme-dot.active{border-color:var(--text);}
+.dot-neon{background:#00F5FF;}
+.dot-retro{background:#00FF41;}
+.dot-sakura{background:#FF6EB4;}
+.dot-shadow{background:#cccccc;}
+
+/* Sound toggle */
+.sound-btn{
+  font-size:14px;background:none;border:none;cursor:pointer;
+  opacity:.6;transition:opacity .15s;padding:2px 4px;
+}
+.sound-btn:active{opacity:1;}
+
+/* ── Main area ───────────────────────────────────────────── */
+.main-area{
+  position:relative;z-index:1;
+  display:flex;flex-direction:column;align-items:center;
+  flex:1;width:100%;max-width:420px;
+  overflow:hidden;
+}
+
+/* Board wrapper */
+.board-wrap{
+  position:relative;
+  flex-shrink:0;
+}
+
+canvas#board{
+  display:block;
+  border:1px solid var(--border);
+  box-shadow:0 0 0 1px var(--dim),inset 0 0 30px rgba(0,0,0,0.7);
+  background:#050508;
+  transition:box-shadow 0.4s;
+}
+
+/* CRT overlay */
+.scanlines{
+  position:absolute;inset:0;
+  background:repeating-linear-gradient(
+    to bottom,transparent 0px,transparent 2px,
+    rgba(0,0,0,0.12) 2px,rgba(0,0,0,0.12) 4px
+  );
+  pointer-events:none;z-index:2;
+}
+
+/* Line clear flash */
+.flash{
+  position:absolute;inset:0;background:var(--accent);
+  opacity:0;pointer-events:none;z-index:3;
+  transition:opacity .04s;
+}
+.flash.on{opacity:.22;}
+
+/* Level-up banner */
+.lvlup{
+  position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%) scale(0.5);
+  font-size:11px;color:var(--accent2);
+  text-shadow:0 0 16px var(--accent2);
+  opacity:0;pointer-events:none;z-index:4;
+  transition:none;white-space:nowrap;
+}
+.lvlup.show{
+  animation:lvlpop .7s ease forwards;
+}
+@keyframes lvlpop{
+  0%  {opacity:0;transform:translate(-50%,-50%) scale(.5);}
+  30% {opacity:1;transform:translate(-50%,-50%) scale(1.15);}
+  70% {opacity:1;transform:translate(-50%,-50%) scale(1);}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(.8);}
+}
+
+/* ── Mini stats strip (next + lines bar) ─────────────────── */
+.strip{
+  display:flex;align-items:center;justify-content:space-between;
+  width:100%;padding:4px 12px;flex-shrink:0;
+}
+
+.next-wrap{display:flex;align-items:center;gap:6px;}
+.strip-label{font-size:5px;color:var(--muted);}
+canvas#nextC{display:block;}
+
+/* Level progress bar */
+.prog-wrap{flex:1;margin:0 12px;display:flex;flex-direction:column;gap:3px;}
+.prog-label{font-size:5px;color:var(--muted);text-align:right;}
+.prog-bar{
+  height:5px;background:var(--dim);border-radius:3px;overflow:hidden;
+}
+.prog-fill{
+  height:100%;background:var(--accent);border-radius:3px;
+  transition:width .3s ease,background .4s;
+  box-shadow:0 0 6px var(--accent);
+}
+
+/* ── D-pad controls ──────────────────────────────────────── */
+.dpad{
+  display:flex;flex-direction:column;align-items:center;
+  gap:4px;padding:8px 12px 10px;flex-shrink:0;width:100%;
+}
+
+.dpad-row{display:flex;gap:8px;align-items:center;justify-content:center;}
+
+.dbtn{
+  font-family:'Press Start 2P',monospace;
+  font-size:14px;
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-bottom:3px solid var(--dim);
+  color:var(--text);
+  border-radius:10px;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background .08s,border-color .08s,transform .08s;
+  user-select:none;
+  touch-action:manipulation;
+}
+.dbtn:active,.dbtn.pressed{
+  background:var(--dim);
+  border-color:var(--accent);
+  transform:translateY(2px);
+  border-bottom-width:1px;
+}
+
+.dbtn-sm{width:56px;height:56px;}
+.dbtn-md{width:64px;height:64px;}
+.dbtn-lg{width:100%;max-width:200px;height:48px;font-size:7px;letter-spacing:.06em;}
+.dbtn-drop{
+  background:var(--accent);color:#000;
+  border-color:var(--accent);font-size:7px;letter-spacing:.06em;
+  text-shadow:none;
+  box-shadow:0 0 12px var(--glow);
+  max-width:260px;width:100%;
+}
+
+.dpad-spacer{width:56px;height:56px;}
+
+/* ── Overlays ────────────────────────────────────────────── */
+.overlay{
+  position:absolute;inset:0;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;
+  background:rgba(5,5,10,0.94);
+  z-index:10;backdrop-filter:blur(3px);
+  transition:background 0.4s;
+}
+.overlay.hidden{display:none;}
+
+.ov-title{
+  font-size:20px;color:var(--accent);
+  text-shadow:0 0 20px var(--accent),0 0 40px var(--accent);
+  animation:pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.55;}}
+
+.ov-sub{font-size:6px;color:var(--muted);text-align:center;line-height:2.2;}
+.ov-score{font-size:10px;color:var(--accent2);text-shadow:0 0 10px var(--accent2);}
+
+.obtn{
+  font-family:'Press Start 2P',monospace;
+  font-size:8px;background:transparent;
+  border:2px solid var(--accent);color:var(--accent);
+  padding:10px 22px;cursor:pointer;
+  letter-spacing:.06em;
+  text-shadow:0 0 8px var(--accent);
+  box-shadow:0 0 14px var(--glow),inset 0 0 14px rgba(0,0,0,.3);
+  transition:all .15s;
+  -webkit-tap-highlight-color:transparent;
+}
+.obtn:active{background:var(--accent);color:#000;text-shadow:none;}
+
+/* ── Leaderboard ─────────────────────────────────────────── */
+.lb-wrap{
+  width:100%;max-width:260px;
+  display:flex;flex-direction:column;gap:4px;
+}
+.lb-title{font-size:7px;color:var(--muted);text-align:center;margin-bottom:4px;}
+.lb-row{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:6px;padding:5px 8px;border-radius:4px;
+  background:var(--panel);border:1px solid var(--border);
+}
+.lb-row.gold  {border-color:#FFE600;color:#FFE600;}
+.lb-row.silver{border-color:#AAAAAA;color:#AAAAAA;}
+.lb-row.bronze{border-color:#FF6600;color:#FF6600;}
+.lb-rank{color:var(--muted);width:18px;}
+.lb-score{color:var(--accent);}
+.lb-date{font-size:5px;color:var(--muted);}
+
+.new-best{
+  font-size:8px;color:#FFE600;
+  text-shadow:0 0 10px #FFE600;
+  animation:pulse 1s ease-in-out infinite;
+}
+
+/* Pause overlay */
+.pause-title{
+  font-size:16px;color:var(--accent);
+  text-shadow:0 0 16px var(--accent);
+}
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="topbar-left">
+    <div class="stat-row">
+      <span class="stat-label">SCORE</span>
+      <span class="stat-val" id="scoreEl">0</span>
+    </div>
+    <div class="stat-row">
+      <span class="stat-label">BEST</span>
+      <span class="stat-val" id="bestEl">0</span>
+    </div>
+    <div class="stat-row">
+      <span class="stat-label">LVL</span>
+      <span class="stat-val lvl" id="levelEl">1</span>
+      <span class="stat-label">LINES</span>
+      <span class="stat-val" id="linesEl">0</span>
+    </div>
+  </div>
+  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
+    <div class="themes">
+      <div class="theme-dot dot-neon active" data-t="neon" title="Neon"></div>
+      <div class="theme-dot dot-retro" data-t="retro" title="Retro"></div>
+      <div class="theme-dot dot-sakura" data-t="sakura" title="Sakura"></div>
+      <div class="theme-dot dot-shadow" data-t="shadow" title="Shadow"></div>
+    </div>
+    <button class="sound-btn" id="soundBtn" title="Toggle sound">🔊</button>
+  </div>
+</div>
+
+<!-- Main play area -->
+<div class="main-area" id="mainArea">
+  <div class="board-wrap" id="boardWrap">
+    <canvas id="board"></canvas>
+    <div class="scanlines"></div>
+    <div class="flash" id="flash"></div>
+    <div class="lvlup" id="lvlup">LEVEL UP!</div>
+
+    <!-- Start -->
+    <div class="overlay" id="startOv">
+      <div class="ov-title">BLOK</div>
+      <div class="ov-sub">4 themes · leaderboard<br/>8-bit sound · levels</div>
+      <button class="obtn" id="startBtn">START</button>
+      <div class="ov-sub" style="font-size:5px">Tap ↻ to rotate · ↓ to drop · DROP for hard drop</div>
+    </div>
+
+    <!-- Pause -->
+    <div class="overlay hidden" id="pauseOv">
+      <div class="pause-title">PAUSED</div>
+      <button class="obtn" id="resumeBtn">RESUME</button>
+    </div>
+
+    <!-- Game Over -->
+    <div class="overlay hidden" id="gameOverOv">
+      <div class="ov-title" style="font-size:13px;color:var(--accent2);text-shadow:0 0 20px var(--accent2)">GAME OVER</div>
+      <div class="ov-score" id="finalScore"></div>
+      <div class="new-best hidden" id="newBest">✦ NEW BEST ✦</div>
+      <div class="lb-wrap" id="lbWrap"></div>
+      <button class="obtn" style="border-color:var(--accent2);color:var(--accent2);text-shadow:0 0 8px var(--accent2)" id="restartBtn">PLAY AGAIN</button>
+    </div>
+  </div>
+
+  <!-- Strip: next piece + progress -->
+  <div class="strip">
+    <div class="next-wrap">
+      <span class="strip-label">NEXT</span>
+      <canvas id="nextC"></canvas>
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-label" id="progLabel">Lines to next level: 10</div>
+      <div class="prog-bar"><div class="prog-fill" id="progFill" style="width:0%"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- D-pad -->
+<div class="dpad" id="dpad">
+  <div class="dpad-row">
+    <div class="dpad-spacer"></div>
+    <button class="dbtn dbtn-md" id="btnUp">↻</button>
+    <div class="dpad-spacer"></div>
+  </div>
+  <div class="dpad-row">
+    <button class="dbtn dbtn-sm" id="btnLeft">←</button>
+    <button class="dbtn dbtn-sm" id="btnDown">↓</button>
+    <button class="dbtn dbtn-sm" id="btnRight">→</button>
+  </div>
+  <div class="dpad-row" style="margin-top:4px">
+    <button class="dbtn dbtn-drop" id="btnDrop">HARD DROP</button>
+  </div>
+</div>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+'use strict';
+
+/* ── Board sizing — fills screen ─────────────────────────── */
+const COLS = 10, ROWS = 20;
+let BLOCK = 28;
+
+function calcSizes() {
+  const vw = Math.min(window.innerWidth, 420);
+  const topH   = document.querySelector('.topbar').offsetHeight || 60;
+  const stripH = 52;
+  const dpadH  = document.querySelector('.dpad')?.offsetHeight || 170;
+  const avail  = window.innerHeight - topH - stripH - dpadH - 16;
+  const byW    = Math.floor((vw - 2) / COLS);
+  const byH    = Math.floor(avail / ROWS);
+  BLOCK        = Math.max(18, Math.min(byW, byH, 32));
+
+  const bw = COLS * BLOCK, bh = ROWS * BLOCK;
+  boardCanvas.width  = bw; boardCanvas.height = bh;
+  nextCanvas.width   = 4 * NB;  nextCanvas.height = 4 * NB;
+}
+
+/* ── Canvas ──────────────────────────────────────────────── */
+const boardCanvas = document.getElementById('board');
+const ctx         = boardCanvas.getContext('2d');
+const nextCanvas  = document.getElementById('nextC');
+const nctx        = nextCanvas.getContext('2d');
+const NB = 16; // next-piece block size
+
+/* ── Pieces ──────────────────────────────────────────────── */
+const DEFS = {
+  I:{cells:[[0,1],[1,1],[2,1],[3,1]],sz:4},
+  O:{cells:[[0,0],[1,0],[0,1],[1,1]],sz:2},
+  T:{cells:[[1,0],[0,1],[1,1],[2,1]],sz:3},
+  S:{cells:[[1,0],[2,0],[0,1],[1,1]],sz:3},
+  Z:{cells:[[0,0],[1,0],[1,1],[2,1]],sz:3},
+  J:{cells:[[0,0],[0,1],[1,1],[2,1]],sz:3},
+  L:{cells:[[2,0],[0,1],[1,1],[2,1]],sz:3},
+};
+const KEYS = ['I','O','T','S','Z','J','L'];
+const SCORES = [0,100,300,500,800];
+
+/* Piece colors per theme */
+const THEME_COLORS = {
+  neon:  ['#00F5FF','#FFE600','#CC00FF','#39FF14','#FF1E1E','#0066FF','#FF6600'],
+  retro: ['#00FF41','#00CC33','#00FF41','#00AA20','#00FF41','#00CC33','#00AA20'],
+  sakura:['#FF6EB4','#FFB3D1','#FF45A0','#FFD6E8','#FF2080','#FF90C8','#FF55AC'],
+  shadow:['#ffffff','#cccccc','#aaaaaa','#eeeeee','#999999','#bbbbbb','#dddddd'],
+};
+
+function getColors() {
+  return THEME_COLORS[currentTheme] || THEME_COLORS.neon;
+}
+
+function pieceColor(key) {
+  const c = getColors();
+  return c[KEYS.indexOf(key)] || c[0];
+}
+
+/* ── Audio engine ────────────────────────────────────────────
+   Modes: 0 = music+sfx  1 = sfx only  2 = all off
+   Music: Korobeiniki (Theme A) + Theme B, synthesized with
+   Web Audio API — no external files needed.
+   ─────────────────────────────────────────────────────────── */
+let audioCtx  = null;
+let audioMode = 0;   // 0=music+sfx, 1=sfx only, 2=mute
+try { audioMode = parseInt(localStorage.getItem('blok_audio')||'0'); } catch(e){}
+
+const SOUND_ICONS = ['🎵','🔊','🔇'];
+const SOUND_TIPS  = ['Music + SFX','SFX only','Mute'];
+
+function getAC() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+/* Low-level beep */
+function beep(freq, dur, type='square', vol=0.13, decay=true) {
+  if (audioMode === 2) return;
+  try {
+    const ac   = getAC();
+    const osc  = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.connect(gain); gain.connect(ac.destination);
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    gain.gain.setValueAtTime(vol, ac.currentTime);
+    if (decay) gain.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+    osc.start(ac.currentTime);
+    osc.stop(ac.currentTime + dur + 0.01);
+  } catch(e) {}
+}
+
+/* SFX */
+function sndMove()    { beep(200, 0.05, 'square', 0.07); }
+function sndRotate()  { beep(320, 0.07, 'square', 0.09); }
+function sndDrop()    { beep(150, 0.11, 'square', 0.13); }
+function sndLock()    { beep(170, 0.08, 'square', 0.10); }
+function sndClear(n)  {
+  const notes = [262,330,392,523];
+  notes.slice(0,n).forEach((f,i)=>setTimeout(()=>beep(f,0.11,'square',0.16),i*55));
+}
+function sndLevelUp() {
+  [392,494,587,784].forEach((f,i)=>setTimeout(()=>beep(f,0.13,'square',0.18),i*75));
+}
+function sndGameOver() {
+  [440,392,330,262,196].forEach((f,i)=>setTimeout(()=>beep(f,0.17,'sawtooth',0.14),i*110));
+}
+
+/* ── Music sequencer ─────────────────────────────────────────
+   Each note: [midiNote, durationBeats]  (rest = note 0)
+   BPM: 150 per beat, subdivided in 8th notes
+   ─────────────────────────────────────────────────────────── */
+const NOTE = (n) => n === 0 ? 0 : 440 * Math.pow(2, (n - 69) / 12);
+
+// Korobeiniki — Theme A (classic Tetris melody)
+// Notes encoded as MIDI numbers; 0 = rest
+const THEME_A = [
+  // Bar 1
+  [64,2],[59,1],[60,1],[62,2],[60,1],[59,1],
+  [57,2],[57,1],[60,1],[64,2],[62,1],[60,1],
+  [59,3],[60,1],[62,2],[64,2],
+  [60,2],[57,2],[57,2],[0,2],
+  // Bar 2
+  [0,1],[62,2],[65,1],[69,2],[67,1],[65,1],
+  [64,3],[60,1],[64,2],[62,1],[60,1],
+  [59,3],[60,1],[62,2],[64,2],
+  [60,2],[57,2],[57,2],[0,2],
+];
+
+// Theme B (secondary Tetris melody)
+const THEME_B = [
+  [76,4],[75,4],[76,4],[72,4],
+  [74,2],[72,2],[71,4],[71,4],
+  [72,2],[74,2],[76,4],[72,4],
+  [74,2],[72,2],[71,4],[0,4],
+  [76,4],[75,4],[76,4],[72,4],
+  [74,2],[72,2],[71,4],[71,4],
+  [72,4],[74,4],[76,4],[67,4],
+  [67,8],[0,4],
+];
+
+let musicPlaying = false;
+let musicTimeout = null;
+let currentThemeMusic = 0; // 0=A, 1=B
+let musicNoteIdx = 0;
+let musicGainNode = null;
+
+function getMusicGain() {
+  const ac = getAC();
+  if (!musicGainNode) {
+    musicGainNode = ac.createGain();
+    musicGainNode.gain.setValueAtTime(0.18, ac.currentTime);
+    musicGainNode.connect(ac.destination);
+  }
+  return musicGainNode;
+}
+
+function setMusicVolume(v) {
+  if (musicGainNode) {
+    const ac = getAC();
+    musicGainNode.gain.setValueAtTime(v, ac.currentTime);
+  }
+}
+
+function playMusicNote(freq, dur) {
+  if (!freq || freq === 0) return;
+  try {
+    const ac   = getAC();
+    const gain = getMusicGain();
+    const osc  = ac.createOscillator();
+    const noteGain = ac.createGain();
+    osc.connect(noteGain); noteGain.connect(gain);
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    noteGain.gain.setValueAtTime(0.9, ac.currentTime);
+    noteGain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur * 0.85);
+    osc.start(ac.currentTime);
+    osc.stop(ac.currentTime + dur);
+
+    // Bass note (one octave down, softer)
+    const bassOsc  = ac.createOscillator();
+    const bassGain = ac.createGain();
+    bassOsc.connect(bassGain); bassGain.connect(gain);
+    bassOsc.type = 'triangle';
+    bassOsc.frequency.setValueAtTime(freq / 2, ac.currentTime);
+    bassGain.gain.setValueAtTime(0.25, ac.currentTime);
+    bassGain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur * 0.6);
+    bassOsc.start(ac.currentTime);
+    bassOsc.stop(ac.currentTime + dur * 0.7);
+  } catch(e) {}
+}
+
+function scheduleMusicStep() {
+  if (!musicPlaying || audioMode !== 0) return;
+
+  const seq    = currentThemeMusic === 0 ? THEME_A : THEME_B;
+  const BPM    = 152;
+  const beat   = 60 / BPM;          // seconds per beat (quarter note)
+  const [midi, beats] = seq[musicNoteIdx];
+  const dur    = beats * beat * 0.5; // 8th note base
+
+  playMusicNote(NOTE(midi), dur);
+
+  musicNoteIdx = (musicNoteIdx + 1) % seq.length;
+
+  // Switch themes after full loop
+  if (musicNoteIdx === 0) {
+    currentThemeMusic = 1 - currentThemeMusic;
+  }
+
+  musicTimeout = setTimeout(scheduleMusicStep, dur * 1000);
+}
+
+function startMusic() {
+  if (musicPlaying) return;
+  musicPlaying  = true;
+  musicNoteIdx  = 0;
+  scheduleMusicStep();
+}
+
+function stopMusic() {
+  musicPlaying = false;
+  clearTimeout(musicTimeout);
+  musicTimeout = null;
+  setMusicVolume(0);
+  setTimeout(() => {
+    if (musicGainNode) {
+      musicGainNode.disconnect();
+      musicGainNode = null;
+    }
+  }, 300);
+}
+
+function pauseMusic() {
+  musicPlaying = false;
+  clearTimeout(musicTimeout);
+}
+
+function resumeMusic() {
+  if (audioMode !== 0) return;
+  musicPlaying = true;
+  scheduleMusicStep();
+}
+
+/* ── Theme ───────────────────────────────────────────────── */
+let currentTheme = 'neon';
+try { currentTheme = localStorage.getItem('blok_theme') || 'neon'; } catch(e){}
+
+function applyTheme(t) {
+  currentTheme = t;
+  document.documentElement.setAttribute('data-theme', t === 'neon' ? '' : t);
+  document.querySelectorAll('.theme-dot').forEach(d => {
+    d.classList.toggle('active', d.dataset.t === t);
+  });
+  try { localStorage.setItem('blok_theme', t); } catch(e){}
+}
+applyTheme(currentTheme);
+
+document.querySelectorAll('.theme-dot').forEach(d => {
+  d.addEventListener('click', () => applyTheme(d.dataset.t));
+});
+
+/* Init sound button icon */
+document.getElementById('soundBtn').textContent = SOUND_ICONS[audioMode];
+document.getElementById('soundBtn').title = SOUND_TIPS[audioMode];
+
+document.getElementById('soundBtn').addEventListener('click', () => {
+  audioMode = (audioMode + 1) % 3;
+  document.getElementById('soundBtn').textContent = SOUND_ICONS[audioMode];
+  document.getElementById('soundBtn').title = SOUND_TIPS[audioMode];
+  try { localStorage.setItem('blok_audio', audioMode); } catch(e){}
+
+  if (audioMode === 0 && gameActive && !paused) {
+    // Music + SFX — start music
+    resumeMusic();
+  } else if (audioMode === 1) {
+    // SFX only — stop music
+    stopMusic();
+  } else if (audioMode === 2) {
+    // All off
+    stopMusic();
+  }
+});
+
+/* ── Leaderboard ─────────────────────────────────────────── */
+function loadLB() {
+  try { return JSON.parse(localStorage.getItem('blok_lb') || '[]'); } catch(e){ return []; }
+}
+function saveLB(lb) {
+  try { localStorage.setItem('blok_lb', JSON.stringify(lb)); } catch(e){}
+}
+function addToLB(score, level, lines) {
+  const lb  = loadLB();
+  const date = new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit'});
+  lb.push({ score, level, lines, date });
+  lb.sort((a,b) => b.score - a.score);
+  const trimmed = lb.slice(0, 10);
+  saveLB(trimmed);
+  return trimmed;
+}
+function renderLB(lb, newScore) {
+  const wrap = document.getElementById('lbWrap');
+  wrap.innerHTML = '<div class="lb-title">— HIGH SCORES —</div>';
+  const medals = ['gold','silver','bronze'];
+  lb.slice(0,5).forEach((e,i) => {
+    const row = document.createElement('div');
+    row.className = 'lb-row ' + (medals[i] || '');
+    const isNew = (e.score === newScore && i === lb.findIndex(x=>x.score===newScore));
+    row.innerHTML = `
+      <span class="lb-rank">${i+1}.</span>
+      <span class="lb-score">${e.score.toLocaleString()}</span>
+      <span class="lb-date">${isNew ? '← YOU' : e.date}</span>
+    `;
+    wrap.appendChild(row);
+  });
+}
+
+/* ── State ───────────────────────────────────────────────── */
+let board, current, next, score, best, level, lines, gameActive, paused, dropTimer, lastTime, prevLevel;
+try { best = parseInt(localStorage.getItem('blok_best')||'0'); } catch(e){ best=0; }
+document.getElementById('bestEl').textContent = best;
+
+/* ── Piece helpers ───────────────────────────────────────── */
+function randPiece() {
+  const key   = KEYS[Math.floor(Math.random()*KEYS.length)];
+  const def   = DEFS[key];
+  return {
+    key, color: pieceColor(key),
+    cells: def.cells.map(([c,r])=>[c,r]),
+    x: Math.floor(COLS/2) - Math.floor(def.sz/2), y: 0,
+  };
+}
+
+function rotate(piece) {
+  const sz = DEFS[piece.key].sz;
+  return { ...piece, cells: piece.cells.map(([c,r])=>[sz-1-r, c]) };
+}
+
+function collides(piece, dx=0, dy=0, cells=null) {
+  const cs = cells || piece.cells;
+  for (const [c,r] of cs) {
+    const nc=piece.x+c+dx, nr=piece.y+r+dy;
+    if (nc<0||nc>=COLS||nr>=ROWS) return true;
+    if (nr>=0 && board[nr][nc]) return true;
+  }
+  return false;
+}
+
+/* ── Game logic ──────────────────────────────────────────── */
+function initGame() {
+  board   = Array.from({length:ROWS},()=>Array(COLS).fill(null));
+  score=0; level=1; lines=0; prevLevel=1;
+  current = randPiece();
+  next    = randPiece();
+  gameActive=true; paused=false;
+  updateUI();
+}
+
+function lockPiece() {
+  for (const [c,r] of current.cells) {
+    const row=current.y+r, col=current.x+c;
+    if (row>=0) board[row][col]={color:current.color};
+  }
+  sndLock();
+  clearLines();
+  current = next;
+  next    = randPiece();
+  // Refresh colors if theme changed
+  current.color = pieceColor(current.key);
+  next.color    = pieceColor(next.key);
+  if (collides(current)) endGame();
+}
+
+function clearLines() {
+  const full=[];
+  for (let r=0;r<ROWS;r++) if (board[r].every(c=>c!==null)) full.push(r);
+  if (!full.length) return;
+
+  // Flash
+  const flashEl = document.getElementById('flash');
+  flashEl.classList.add('on');
+  setTimeout(()=>flashEl.classList.remove('on'), 130);
+
+  for (const r of full) board.splice(r,1);
+  while (board.length<ROWS) board.unshift(Array(COLS).fill(null));
+
+  const n = full.length;
+  lines  += n;
+  score  += SCORES[n] * level;
+  const newLevel = Math.floor(lines/10)+1;
+
+  if (newLevel > level) {
+    level = newLevel;
+    sndLevelUp();
+    showLevelUp();
+  } else {
+    sndClear(n);
+  }
+  updateUI();
+}
+
+function showLevelUp() {
+  const el = document.getElementById('lvlup');
+  el.classList.remove('show');
+  void el.offsetWidth; // reflow
+  el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'), 800);
+}
+
+function endGame() {
+  gameActive=false;
+  stopMusic();
+  sndGameOver();
+
+  const isNewBest = score > best;
+  if (isNewBest) {
+    best = score;
+    try { localStorage.setItem('blok_best', best); } catch(e){}
+    document.getElementById('bestEl').textContent = best;
+  }
+
+  const lb = addToLB(score, level, lines);
+  document.getElementById('finalScore').textContent = 'Score: ' + score.toLocaleString();
+  document.getElementById('newBest').classList.toggle('hidden', !isNewBest);
+  renderLB(lb, score);
+  document.getElementById('gameOverOv').classList.remove('hidden');
+}
+
+function levelSpeed(lvl) { return Math.max(60, 800 - (lvl-1)*75); }
+
+function updateUI() {
+  document.getElementById('scoreEl').textContent = score.toLocaleString();
+  document.getElementById('levelEl').textContent = level;
+  document.getElementById('linesEl').textContent = lines;
+
+  // Progress to next level
+  const linesInLevel = lines % 10;
+  const pct = (linesInLevel / 10) * 100;
+  document.getElementById('progFill').style.width = pct + '%';
+  document.getElementById('progLabel').textContent = (10 - linesInLevel) + ' lines to lvl ' + (level+1);
+}
+
+/* ── Movement ────────────────────────────────────────────── */
+function moveLeft()  { if(!collides(current,-1,0)){current.x--;sndMove();} }
+function moveRight() { if(!collides(current, 1,0)){current.x++;sndMove();} }
+function softDrop()  {
+  if(!collides(current,0,1)){current.y++;score++;document.getElementById('scoreEl').textContent=score.toLocaleString();}
+  else lockPiece();
+}
+function hardDrop() {
+  let d=0; while(!collides(current,0,1)){current.y++;d++;}
+  score+=d*2; sndDrop(); lockPiece();
+}
+function rotatePiece() {
+  const rot=rotate(current);
+  for (const dx of [0,-1,1,-2,2]) {
+    if (!collides({...rot,x:rot.x+dx})) {
+      current.cells=rot.cells; current.x+=dx; sndRotate(); return;
+    }
+  }
+}
+
+function ghostY() {
+  let g=0; while(!collides(current,0,g+1)) g++;
+  return current.y+g;
+}
+
+/* ── Drawing ─────────────────────────────────────────────── */
+function drawBlock(c2d, x, y, color, size, alpha=1) {
+  c2d.save();
+  c2d.globalAlpha = alpha;
+  c2d.fillStyle   = color;
+  c2d.shadowColor = color;
+  c2d.shadowBlur  = 10;
+  c2d.fillRect(x+1,y+1,size-2,size-2);
+  // highlight
+  c2d.shadowBlur  = 0;
+  c2d.fillStyle   = 'rgba(255,255,255,0.22)';
+  c2d.fillRect(x+1,y+1,size-2,3);
+  c2d.fillRect(x+1,y+1,3,size-2);
+  // dark edge
+  c2d.fillStyle = 'rgba(0,0,0,0.3)';
+  c2d.fillRect(x+1,y+size-3,size-2,2);
+  c2d.fillRect(x+size-3,y+1,2,size-2);
+  c2d.restore();
+}
+
+function drawGrid() {
+  ctx.strokeStyle='rgba(255,255,255,0.025)';
+  ctx.lineWidth=0.5;
+  for(let c=0;c<=COLS;c++){ctx.beginPath();ctx.moveTo(c*BLOCK,0);ctx.lineTo(c*BLOCK,ROWS*BLOCK);ctx.stroke();}
+  for(let r=0;r<=ROWS;r++){ctx.beginPath();ctx.moveTo(0,r*BLOCK);ctx.lineTo(COLS*BLOCK,r*BLOCK);ctx.stroke();}
+}
+
+function draw() {
+  ctx.fillStyle='#050508'; ctx.fillRect(0,0,boardCanvas.width,boardCanvas.height);
+  drawGrid();
+
+  // Board cells
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) {
+    const cell=board[r][c];
+    if(cell) drawBlock(ctx,c*BLOCK,r*BLOCK,cell.color,BLOCK);
+  }
+
+  if(!gameActive) return;
+
+  // Ghost
+  const gy=ghostY();
+  for(const [c,r] of current.cells)
+    drawBlock(ctx,(current.x+c)*BLOCK,(gy+r)*BLOCK,current.color,BLOCK,0.15);
+
+  // Current piece
+  for(const [c,r] of current.cells) {
+    const py=current.y+r;
+    if(py>=0) drawBlock(ctx,(current.x+c)*BLOCK,py*BLOCK,current.color,BLOCK);
+  }
+
+  // Next piece
+  nctx.fillStyle='#050508'; nctx.fillRect(0,0,nextCanvas.width,nextCanvas.height);
+  const def=DEFS[next.key];
+  const ox=Math.floor((nextCanvas.width -def.sz*NB)/2);
+  const oy=Math.floor((nextCanvas.height-def.sz*NB)/2);
+  for(const [c,r] of next.cells) drawBlock(nctx,ox+c*NB,oy+r*NB,next.color,NB);
+}
+
+/* ── Game loop ───────────────────────────────────────────── */
+let rafId=null;
+function gameLoop(ts) {
+  if(!gameActive||paused){rafId=requestAnimationFrame(gameLoop);return;}
+  if(!lastTime) lastTime=ts;
+  dropTimer+=(ts-lastTime); lastTime=ts;
+  if(dropTimer>=levelSpeed(level)){
+    dropTimer=0;
+    if(!collides(current,0,1)) current.y++;
+    else lockPiece();
+  }
+  draw();
+  rafId=requestAnimationFrame(gameLoop);
+}
+
+/* ── Start / Pause ───────────────────────────────────────── */
+function startGame() {
+  getAC(); // unlock audio context on user gesture
+  stopMusic();
+  initGame();
+  document.getElementById('startOv').classList.add('hidden');
+  document.getElementById('gameOverOv').classList.add('hidden');
+  dropTimer=0; lastTime=0;
+  if(rafId) cancelAnimationFrame(rafId);
+  rafId=requestAnimationFrame(gameLoop);
+  if (audioMode === 0) {
+    musicNoteIdx = 0;
+    currentThemeMusic = 0;
+    setTimeout(startMusic, 200);
+  }
+}
+
+function togglePause() {
+  if(!gameActive) return;
+  paused=!paused;
+  document.getElementById('pauseOv').classList.toggle('hidden',!paused);
+  if (paused) {
+    pauseMusic();
+    lastTime=0;
+  } else {
+    lastTime=0;
+    if (audioMode === 0) resumeMusic();
+  }
+}
+
+/* ── Keyboard ────────────────────────────────────────────── */
+const held={};
+document.addEventListener('keydown', e=>{
+  if(held[e.code]) return; held[e.code]=true;
+  if(e.code==='KeyP'){togglePause();return;}
+  if(!gameActive||paused) return;
+  switch(e.code){
+    case 'ArrowLeft': moveLeft();break;
+    case 'ArrowRight':moveRight();break;
+    case 'ArrowDown': softDrop();break;
+    case 'ArrowUp':   rotatePiece();break;
+    case 'Space':     hardDrop();e.preventDefault();break;
+  }
+  draw();
+});
+document.addEventListener('keyup',e=>{delete held[e.code];});
+
+// DAS
+let dasT=null,dasD=0;
+document.addEventListener('keydown',e=>{
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
+    dasD=e.code==='ArrowLeft'?-1:1;
+    clearTimeout(dasT); clearInterval(dasT);
+    dasT=setTimeout(()=>{
+      dasT=setInterval(()=>{
+        if(!gameActive||paused)return;
+        dasD===-1?moveLeft():moveRight(); draw();
+      },50);
+    },160);
+  }
+});
+document.addEventListener('keyup',e=>{
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight'){
+    clearTimeout(dasT);clearInterval(dasT);dasD=0;
+  }
+});
+
+/* ── Mobile d-pad ────────────────────────────────────────── */
+function mobileHold(id, action, repeat=true) {
+  const el=document.getElementById(id);
+  if(!el) return;
+  let iv=null;
+  const go=()=>{
+    if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume();
+    if(!gameActive||paused) return;
+    action(); draw();
+  };
+  const start=(e)=>{
+    e.preventDefault();
+    el.classList.add('pressed');
+    go();
+    if(repeat) iv=setInterval(go, 80);
+  };
+  const stop=()=>{
+    el.classList.remove('pressed');
+    clearInterval(iv);iv=null;
+  };
+  el.addEventListener('touchstart',start,{passive:false});
+  el.addEventListener('touchend',stop);
+  el.addEventListener('touchcancel',stop);
+  el.addEventListener('mousedown',start);
+  el.addEventListener('mouseup',stop);
+  el.addEventListener('mouseleave',stop);
+}
+
+function mobileOnce(id, action) {
+  const el=document.getElementById(id);
+  if(!el) return;
+  const go=(e)=>{
+    e.preventDefault();
+    if(audioCtx&&audioCtx.state==='suspended') audioCtx.resume();
+    if(!gameActive||paused) return;
+    action(); draw();
+  };
+  el.addEventListener('touchstart',go,{passive:false});
+  el.addEventListener('mousedown',go);
+}
+
+mobileHold('btnLeft',  moveLeft);
+mobileHold('btnRight', moveRight);
+mobileHold('btnDown',  softDrop);
+mobileOnce('btnUp',    rotatePiece);
+mobileOnce('btnDrop',  hardDrop);
+
+/* ── Swipe support ───────────────────────────────────────── */
+let touchX=0,touchY=0,touchT=0;
+document.getElementById('board').addEventListener('touchstart',e=>{
+  touchX=e.touches[0].clientX;
+  touchY=e.touches[0].clientY;
+  touchT=Date.now();
+},{passive:true});
+document.getElementById('board').addEventListener('touchend',e=>{
+  if(!gameActive||paused) return;
+  const dx=e.changedTouches[0].clientX-touchX;
+  const dy=e.changedTouches[0].clientY-touchY;
+  const dt=Date.now()-touchT;
+  if(dt<300&&Math.abs(dx)<20&&Math.abs(dy)<20){
+    // Tap on board = rotate
+    rotatePiece(); draw();
+  }
+},{passive:true});
+
+/* ── Button listeners ────────────────────────────────────── */
+document.getElementById('startBtn').addEventListener('click',startGame);
+document.getElementById('restartBtn').addEventListener('click',startGame);
+document.getElementById('resumeBtn').addEventListener('click',togglePause);
+
+/* ── Resize ──────────────────────────────────────────────── */
+function resize() {
+  calcSizes();
+  draw();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', ()=>setTimeout(resize,200));
+
+/* ── Init ────────────────────────────────────────────────── */
+calcSizes();
+board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
+document.getElementById('bestEl').textContent = best;
+draw();
+</script>
+</body>
+</html>
